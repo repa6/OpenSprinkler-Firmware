@@ -44,6 +44,7 @@
 	DNSServer *dns = NULL;
 	bool useEth = false; // tracks whether we are using WiFi or wired Ether connection
 	uint32_t getNtpTime();
+	unsigned char onboardled = 2;		// 2 for onboard led
 #elif defined(ESP32)
 	#include <Arduino.h>
 	#include "platform/update_server.h"
@@ -155,9 +156,9 @@ void flow_poll() {
 		flow_start = curr;
 	} // if first pulse, record time
 
-	if ((curr-flow_start)<90000) {
+	if ((curr-flow_start)<10000) {
 		flow_gallons=0;
-	} // wait 90 seconds before recording flow_begin
+	} // wait 10 seconds (original value=90000 ms) before recording flow_begin
 	else {
 		if (flow_gallons==1) {
 			flow_begin = curr;
@@ -209,6 +210,9 @@ void ui_state_machine() {
 		uint32_t tm = millis();
 		if(tm - led_toggle_prev > led_blink_ms) { // overflow proof timeout
 			os.toggle_screen_led();
+			#if defined(ESP8266)
+			digitalWrite(onboardled, !digitalRead(onboardled));
+			#endif
 			led_toggle_prev = tm;
 		}
 	}
@@ -390,6 +394,9 @@ void do_setup() {
 	/* Clear WDT reset flag. */
 	WiFi.persistent(false);
 	led_blink_ms = LED_FAST_BLINK;
+	#if defined(ESP8266)
+	pinMode(onboardled, OUTPUT);
+	#endif
 
 	DEBUG_BEGIN(115200);
 	DEBUG_PRINTLN(F("started"));
@@ -888,6 +895,9 @@ void do_loop()
 			if(useEth || WiFi.status() == WL_CONNECTED) {
 				if(update_server) update_server->handleClient();
 				loop_otf(os.network_connected());
+				#if defined(ESP8266)
+				led_blink_ms = LED_SECONDS_BLINK; // heartbeat blink while connected
+				#endif
 				connecting_timeout = 0;
 				#if defined(ESP8266)
 				wifi_bssid_fallback_at = 0;
@@ -1009,12 +1019,11 @@ void do_loop()
 
 		// ===== Check program switch status =====
 		unsigned char pswitch = os.detect_programswitch_status(curr_time);
-		bool switch_replaced = false;
 		for (uint8_t i = 0; i < NUM_SENSORS; i++) {
 			if (!os.iopts[IOPT_REMOTE_EXT_MODE] && (pswitch & (1 << i)) && pd.nprograms > i) {
-				const auto result = manual_start_program(i + 1, 0,
-					switch_replaced ? QUEUE_OPTION_INSERT_FRONT : QUEUE_OPTION_REPLACE);
-				if (result == RunAdmission::Accepted) switch_replaced = true;
+				// RTurnquist: do not stop running stations, append the program instead
+				// (original: first switch QUEUE_OPTION_REPLACE, further ones QUEUE_OPTION_INSERT_FRONT)
+				manual_start_program(i + 1, 0, QUEUE_OPTION_APPEND);
 			}
 		}
 

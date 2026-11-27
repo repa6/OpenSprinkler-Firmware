@@ -3061,6 +3061,18 @@ void OpenSprinkler::lcd_print_screen(char c) {
 	lcd.setCursor(LCD_CURSOR_RAINDELAY, 2);
 	lcd.write((status.rain_delayed || status.pause_state)?ICON_RAINDELAY:' ');
 
+#if defined(ESP8266)
+	// RTurnquist: drive GPIO1 and GPIO2 (onboard LED) LOW while rain delay / pause is active
+	{
+		const unsigned char raindelaypins[] = {1, 2};
+		const bool rd_active = status.rain_delayed || status.pause_state;
+		for (unsigned char p : raindelaypins) {
+			pinMode(p, OUTPUT);
+			digitalWrite(p, rd_active ? LOW : HIGH);
+		}
+	}
+#endif
+
 	lcd.display();
 	lcd.setAutoDisplay(true);
 
