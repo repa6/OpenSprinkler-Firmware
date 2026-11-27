@@ -3,13 +3,9 @@
 name: Build CI and Release
 
 on:
-  workflow_dispatch:
   push:
-    branches: [master]
-  pull_request:
-    branches: [master]
-  release:
-    types: [published]
+    tags: ['*']
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -35,7 +31,7 @@ jobs:
           path: |
             ~/.cache/pip
             ~/.platformio/.cache
-          key: ${{ runner.os }}-pio-6.2.0
+          key: ${{ runner.os }}-pio-6.1.19
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -43,7 +39,7 @@ jobs:
           python-version: '3.12'
 
       - name: Install PlatformIO Core
-        run: python -m pip install platformio==6.2.0
+        run: python -m pip install platformio==6.1.19
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -54,12 +50,17 @@ jobs:
         run: npm ci
 
       - name: Build PlatformIO Project
-        run: pio run --environment os3x_esp8266 --environment os4_esp32c6_n8
+        run: pio run --environment os3x_esp8266 --environment os4_esp32c5_n4 --environment os4_esp32c5_n8 --environment os4_esp32c6_n8
 
       - name: Collect firmware artifacts
         run: |
           cp .pio/build/os3x_esp8266/firmware.bin ./firmware_os_esp8266.bin
-          cp .pio/build/os4_esp32c6_n8/firmware.bin32n8 ./firmware_os_esp32c6_n8.bin32n8
+          cp .pio/build/os4_esp32c5_n4/firmware.bin ./firmware_os_esp32c5_n4.bin       
+          cp .pio/build/os4_esp32c5_n4/firmware.factory.bin ./factory_os_esp32c5_n4.bin
+          cp .pio/build/os4_esp32c5_n8/firmware.bin ./firmware_os_esp32c5_n8.bin       
+          cp .pio/build/os4_esp32c5_n8/firmware.factory.bin ./factory_os_esp32c5_n8.bin
+          cp .pio/build/os4_esp32c6_n8/firmware.bin ./firmware_os_esp32c6_n8.bin
+          cp .pio/build/os4_esp32c6_n8/firmware.factory.bin ./factory_os_esp32c6_n8.bin
 
       - name: Upload firmware
         uses: actions/upload-artifact@v4
@@ -67,7 +68,12 @@ jobs:
           name: firmware
           path: |
             ./firmware_os_esp8266.bin
-            ./firmware_os_esp32c6_n8.bin32n8
+            ./firmware_os_esp32c5_n4.bin
+            ./factory_os_esp32c5_n4.bin
+            ./firmware_os_esp32c5_n8.bin
+            ./factory_os_esp32c5_n8.bin
+            ./firmware_os_esp32c6_n8.bin
+            ./factory_os_esp32c6_n8.bin
 
   test-api:
     name: Native and API Tests
