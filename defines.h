@@ -28,9 +28,9 @@
 #define TMP_BUFFER_ALLOC_SIZE TMP_BUFFER_SIZE+32 // allocate extra space to allow overflow when needed
 
 /** Firmware version, hardware version, and maximal values */
-#define OS_FW_VERSION  221  // Firmware version: 221 means 2.2.1
-														// if this number is different from the one stored in non-volatile memory
-														// a device reset will be automatically triggered
+#define OS_FW_VERSION  251  // Firmware version: 251 means 2.5.1
+							// if this number is different from the one stored in non-volatile memory
+							// a device reset will be automatically triggered
 
 #define OS_FW_MINOR      71  // Firmware minor version (RTurnquist build of 2.2.1(7))
 
@@ -173,7 +173,6 @@ enum {
 
 #define LED_FAST_BLINK 100
 #define LED_SLOW_BLINK 500
-#define LED_SECONDS_BLINK 900
 
 /** Storage / zone expander defines */
 #if defined(ARDUINO)

@@ -895,9 +895,6 @@ void do_loop()
 			if(useEth || WiFi.status() == WL_CONNECTED) {
 				if(update_server) update_server->handleClient();
 				loop_otf(os.network_connected());
-				#if defined(ESP8266)
-				led_blink_ms = LED_SECONDS_BLINK; // heartbeat blink while connected
-				#endif
 				connecting_timeout = 0;
 				#if defined(ESP8266)
 				wifi_bssid_fallback_at = 0;

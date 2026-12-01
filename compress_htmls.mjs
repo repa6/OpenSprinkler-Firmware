@@ -66,6 +66,7 @@ typedef struct {
 
     const minified = await minify(raw, MINIFY_OPTIONS);
     const gz = zlib.gzipSync(Buffer.from(minified, "utf8"), { level: 9 });
+    gz[9] = 0x03; // pin gzip OS byte (zlib writes 0x0a on Windows) so output matches across hosts
     const gzSize = gz.length;
 
     totalOrig += origSize;
