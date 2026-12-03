@@ -118,7 +118,7 @@ NotifQueue notif; // NotifQueue object
 
 /* ====== Robert Hillman (RAH)'s implementation of flow sensor ======
  * flow_start - first pulse of the station run
- * flow_begin - first pulse after the 90-second settling period
+ * flow_begin - first pulse after the 20-second settling period
  * flow_stop - last falling edge pulse detected before the valve turns off
  * flow_gallons - one sentinel plus pulses collected after the warm-up
  * flow_last_gpm - last flow rate measured (averaged over flow_gallons) from last valve stopped (used to write to log file). */
@@ -211,7 +211,7 @@ void ui_state_machine() {
 		if(tm - led_toggle_prev > led_blink_ms) { // overflow proof timeout
 			os.toggle_screen_led();
 			#if defined(ESP8266)
-			digitalWrite(onboardled, !digitalRead(onboardled));
+		//	digitalWrite(onboardled, !digitalRead(onboardled));
 			#endif
 			led_toggle_prev = tm;
 		}

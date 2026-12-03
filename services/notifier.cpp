@@ -180,6 +180,35 @@ struct NotifBuffers {
 	char  *subject_suffix;    size_t subject_suffix_cap;
 };
 
+/** Flow alert check: the flow rate (fval2 pulses/min scaled by the pulse rate) exceeds
+ *  the setpoint stored in the last five characters of the station name. */
+static bool flow_alert_triggered(const char *station_name, float fval2, float &setpoint) {
+	const size_t len = strlen(station_name);
+	if (!(fval2 > 0) || len <= 5) return false;
+	const char *suffix = station_name + len - 5;
+	char *endptr;
+	setpoint = strtod(suffix, &endptr);
+	if (endptr == suffix) return false;
+	const uint32_t flowrate100 = (((uint32_t)os.iopts[IOPT_PULSE_RATE_1])<<8) + os.iopts[IOPT_PULSE_RATE_0];
+	return (abs((fval2 * flowrate100 / 100.f)-setpoint)>0.3);
+}
+
+/** RTurnquist: a flow alert puts the controller into a FLOW_ALERT_RAIN_DELAY_HOURS rain delay.
+ *  The alert is raised when the zone turns off, so the delay begins after that zone completes.
+ *  This runs whether or not flow alert notifications are subscribed. */
+static void flow_alert_rain_delay(uint32_t sid, float fval2) {
+	char name[STATION_NAME_SIZE];
+	float setpoint;
+	os.get_station_name(sid, name);
+	if (!flow_alert_triggered(name, fval2, setpoint)) return;
+	const uint32_t until = os.now_tz() + (uint32_t)FLOW_ALERT_RAIN_DELAY_HOURS * 7200UL;
+	if (!os.status.rain_delayed || os.nvdata.rd_stop_time < until) {
+		os.nvdata.rd_stop_time = until;
+		os.raindelay_start();
+	}
+	DEBUG_PRINTLN(F("flow alert: rain delay started"));
+}
+
 static void format_notification(uint16_t type, uint32_t lval, float fval,
                                  uint8_t bval, float fval2,
                                  NotifBuffers &bufs) {
@@ -244,17 +273,7 @@ static void format_notification(uint16_t type, uint32_t lval, float fval,
 			char tmp_station_name[STATION_NAME_SIZE];
 			os.get_station_name(lval, tmp_station_name);
 
-			bool flow_alert_flag = false;
-			if (fval2 > 0 && strlen(tmp_station_name) > 5) {
-				const char *station_name_last_five_chars = tmp_station_name + strlen(tmp_station_name) - 5;
-				char *endptr;
-				flow_gpm_alert_setpoint = strtod(station_name_last_five_chars, &endptr);
-				if (endptr != station_name_last_five_chars &&
-				    (fval2 * flowrate100 / 100.f) > flow_gpm_alert_setpoint) {
-					flow_alert_flag = true;
-				}
-			}
-			if (!flow_alert_flag) break;   // leaves all bufs empty → no dispatch
+			if (!flow_alert_triggered(tmp_station_name, fval2, flow_gpm_alert_setpoint)) break;   // leaves all bufs empty → no dispatch
 
 			snprintf_P(bufs.topic, bufs.topic_cap, PSTR("station/%d/alert/flow"), lval);
 			float gpm = fval2 * flowrate100 / 100.f;
@@ -290,6 +309,8 @@ static void format_notification(uint16_t type, uint32_t lval, float fval,
 			strcat_P(bufs.body, PSTR(" FLOW ALERT!"));
 			snprintf_P(bufs.body + strlen(bufs.body), bufs.body_cap - strlen(bufs.body),
 			           PSTR(" | Flow rate: %.2f > Flow alert setpoint: %.4f"), gpm, flow_gpm_alert_setpoint);
+			snprintf_P(bufs.body + strlen(bufs.body), bufs.body_cap - strlen(bufs.body),
+			           PSTR(" | Rain delay of %d hours started."), FLOW_ALERT_RAIN_DELAY_HOURS);
 			set_pstr(bufs.subject_suffix, bufs.subject_suffix_cap, PSTR("- FLOW ALERT"));
 			break;
 		}
@@ -561,6 +582,7 @@ void ip2string(char* str, size_t str_len, unsigned char ip[4]) {
 }
 
 bool NotifQueue::add(uint16_t t, uint32_t l, float f, uint8_t b, float f2) {
+	if (t == NOTIFY_FLOW_ALERT) flow_alert_rain_delay(l, f2);
 		if (!is_notif_enabled(t)) { // if not subscribed to this type, return
 		return false;
 	}

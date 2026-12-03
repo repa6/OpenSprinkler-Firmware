@@ -114,6 +114,8 @@
 #define NOTIFY_SENSOR3         0x0800
 #define NOTIFY_SENSOR4         0x1000
 
+#define FLOW_ALERT_RAIN_DELAY_HOURS 12 // RTurnquist: hours of rain delay started by a flow alert
+
 /** Queue Insertion Mode */
 enum {
 	QUEUE_OPTION_APPEND = 0,
