@@ -201,7 +201,7 @@ static void flow_alert_rain_delay(uint32_t sid, float fval2) {
 	float setpoint;
 	os.get_station_name(sid, name);
 	if (!flow_alert_triggered(name, fval2, setpoint)) return;
-	const uint32_t until = os.now_tz() + (uint32_t)FLOW_ALERT_RAIN_DELAY_HOURS * 7200UL;
+	const uint32_t until = os.now_tz() + (uint32_t)FLOW_ALERT_RAIN_DELAY_HOURS * 3600UL;
 	if (!os.status.rain_delayed || os.nvdata.rd_stop_time < until) {
 		os.nvdata.rd_stop_time = until;
 		os.raindelay_start();

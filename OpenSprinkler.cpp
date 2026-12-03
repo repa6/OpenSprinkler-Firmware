@@ -3064,7 +3064,7 @@ void OpenSprinkler::lcd_print_screen(char c) {
 #if defined(ESP8266)
 	// RTurnquist: drive GPIO1 and GPIO2 (onboard LED) LOW while rain delay / pause is active
 	{
-		const unsigned char raindelaypins[] = {1, 2};
+		const unsigned char raindelaypins[] = {1};
 		const bool rd_active = status.rain_delayed || status.pause_state;
 		for (unsigned char p : raindelaypins) {
 			pinMode(p, OUTPUT);

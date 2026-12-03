@@ -211,7 +211,7 @@ void ui_state_machine() {
 		if(tm - led_toggle_prev > led_blink_ms) { // overflow proof timeout
 			os.toggle_screen_led();
 			#if defined(ESP8266)
-		//	digitalWrite(onboardled, !digitalRead(onboardled));
+	//		digitalWrite(onboardled, !digitalRead(onboardled));
 			#endif
 			led_toggle_prev = tm;
 		}
@@ -395,7 +395,7 @@ void do_setup() {
 	WiFi.persistent(false);
 	led_blink_ms = LED_FAST_BLINK;
 	#if defined(ESP8266)
-	pinMode(onboardled, OUTPUT);
+//	pinMode(onboardled, OUTPUT);
 	#endif
 
 	DEBUG_BEGIN(115200);
