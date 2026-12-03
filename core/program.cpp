@@ -135,6 +135,7 @@ unsigned char ProgramData::add(ProgramStruct *buf, SensorAdjustment *adj) {
 
 /** Move a program up (i.e. swap a program with the one above it) */
 bool ProgramData::moveup(unsigned char pid) {
+	return false;   // disable reordering of programs -> /up answers HTML_INTERNAL_ERROR
 	if(pid >= nprograms || pid == 0) return false;
 	// swap program pid-1 and pid
 	uint32_t pos = 1+(uint32_t)(pid-1)*PROGRAMSTRUCT_SIZE;
