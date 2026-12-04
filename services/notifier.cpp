@@ -220,6 +220,7 @@ static bool flow_alert_triggered(const char *station_name, float duration, float
 /** RTurnquist: a flow alert puts the controller into a FLOW_ALERT_RAIN_DELAY_HOURS rain delay.
  *  The alert is raised when the zone turns off, so the delay begins after that zone completes.
  *  This runs whether or not flow alert notifications are subscribed. */
+/* Disabled: flow alerts no longer start a rain delay (noflow build).
 static void flow_alert_rain_delay(uint32_t sid, float duration, float fval2) {
 	char name[STATION_NAME_SIZE+1];
 	float setpoint;
@@ -232,6 +233,7 @@ static void flow_alert_rain_delay(uint32_t sid, float duration, float fval2) {
 	}
 	DEBUG_PRINTLN(F("flow alert: rain delay started"));
 }
+*/
 
 static void format_notification(uint16_t type, uint32_t lval, float fval,
                                  uint8_t bval, float fval2,
@@ -334,8 +336,9 @@ static void format_notification(uint16_t type, uint32_t lval, float fval,
 			snprintf_P(bufs.body + strlen(bufs.body), bufs.body_cap - strlen(bufs.body),
 			           PSTR(" | Flow rate: %.2f outside +/-%d%% of flow alert setpoint: %.4f"),
 			           gpm, FLOW_ALERT_TOLERANCE_PCT, flow_gpm_alert_setpoint);
-			snprintf_P(bufs.body + strlen(bufs.body), bufs.body_cap - strlen(bufs.body),
-			           PSTR(" | Rain delay of %d hours started."), FLOW_ALERT_RAIN_DELAY_HOURS);
+			// Disabled with the flow alert rain delay (noflow build):
+			// snprintf_P(bufs.body + strlen(bufs.body), bufs.body_cap - strlen(bufs.body),
+			//            PSTR(" | Rain delay of %d hours started."), FLOW_ALERT_RAIN_DELAY_HOURS);
 			set_pstr(bufs.subject_suffix, bufs.subject_suffix_cap, PSTR("- FLOW ALERT"));
 			break;
 		}
@@ -607,7 +610,7 @@ void ip2string(char* str, size_t str_len, unsigned char ip[4]) {
 }
 
 bool NotifQueue::add(uint16_t t, uint32_t l, float f, uint8_t b, float f2) {
-	if (t == NOTIFY_FLOW_ALERT) flow_alert_rain_delay(l, f, f2);
+	// if (t == NOTIFY_FLOW_ALERT) flow_alert_rain_delay(l, f, f2);   // disabled: no rain delay on flow alert (noflow build)
 		if (!is_notif_enabled(t)) { // if not subscribed to this type, return
 		return false;
 	}
