@@ -115,6 +115,9 @@
 #define NOTIFY_SENSOR4         0x1000
 
 #define FLOW_ALERT_RAIN_DELAY_HOURS 24 // RTurnquist: hours of rain delay started by a flow alert
+#define FLOW_ALERT_TOLERANCE_PCT    30 // RTurnquist: alert when flow deviates more than +/- this percent from the setpoint
+#define FLOW_SETTLE_MS          10000UL // RTurnquist: flow pulses ignored this long after the first pulse (stock: 90000)
+#define FLOW_ALERT_MIN_RUN_SEC      20 // RTurnquist: zero flow alerts only after a run at least this long
 
 /** Queue Insertion Mode */
 enum {

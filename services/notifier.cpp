@@ -180,27 +180,51 @@ struct NotifBuffers {
 	char  *subject_suffix;    size_t subject_suffix_cap;
 };
 
-/** Flow alert check: the flow rate (fval2 pulses/min scaled by the pulse rate) exceeds
- *  the setpoint stored in the last five characters of the station name. */
-static bool flow_alert_triggered(const char *station_name, float fval2, float &setpoint) {
+/** Parse the flow setpoint from the last five characters of a station name.
+ *  Valid only when those five characters are entirely a plain number: optional leading
+ *  spaces, then digits with at most one decimal point (e.g. "123.4", "12.50", " 5.00"),
+ *  and the value is > 0. Anything else (letters, signs, brackets, exponents, "inf"/"nan",
+ *  hex) means the zone has no setpoint. Plain strtod would accept a number at the start
+ *  of the tail and ignore what follows, so names like "Zone 15 S" or "Rear 0 (S)" would
+ *  get setpoints 15 and 0. */
+static bool flow_setpoint_from_name(const char *station_name, float &setpoint) {
 	const size_t len = strlen(station_name);
-	if (!(fval2 > 0) || len <= 5) return false;
-	const char *suffix = station_name + len - 5;
-	char *endptr;
-	setpoint = strtod(suffix, &endptr);
-	if (endptr == suffix) return false;
+	if (len <= 5) return false;
+	const char *p = station_name + len - 5;
+	while (*p == ' ') p++;
+	bool digit = false, dot = false;
+	for (const char *c = p; *c; c++) {
+		if (*c >= '0' && *c <= '9') digit = true;
+		else if (*c == '.' && !dot) dot = true;
+		else return false;
+	}
+	if (!digit) return false;
+	setpoint = strtod(p, nullptr);
+	return setpoint > 0.0f;
+}
+
+/** Flow alert check. The alert triggers when the measured rate (fval2 pulses/min scaled
+ *  by the pulse rate) deviates by more than FLOW_ALERT_TOLERANCE_PCT from the zone's
+ *  setpoint, in either direction. Zero flow counts only with a flow sensor configured and
+ *  after a run of at least FLOW_ALERT_MIN_RUN_SEC (duration in seconds), so runs too short
+ *  to measure do not alert. */
+static bool flow_alert_triggered(const char *station_name, float duration, float fval2, float &setpoint) {
+	if (os.iopts[IOPT_SENSOR1_TYPE] != SENSOR_TYPE_FLOW) return false;
+	if (!flow_setpoint_from_name(station_name, setpoint)) return false;
+	if (!(fval2 > 0.0f) && duration < FLOW_ALERT_MIN_RUN_SEC) return false;  // too short to have measured flow
 	const uint32_t flowrate100 = (((uint32_t)os.iopts[IOPT_PULSE_RATE_1])<<8) + os.iopts[IOPT_PULSE_RATE_0];
-	return (abs((fval2 * flowrate100 / 100.f)-setpoint)>0.3);
+	const float rate = fval2 * flowrate100 / 100.f;
+	return fabsf(rate - setpoint) > setpoint * FLOW_ALERT_TOLERANCE_PCT / 100.f;
 }
 
 /** RTurnquist: a flow alert puts the controller into a FLOW_ALERT_RAIN_DELAY_HOURS rain delay.
  *  The alert is raised when the zone turns off, so the delay begins after that zone completes.
  *  This runs whether or not flow alert notifications are subscribed. */
-static void flow_alert_rain_delay(uint32_t sid, float fval2) {
-	char name[STATION_NAME_SIZE];
+static void flow_alert_rain_delay(uint32_t sid, float duration, float fval2) {
+	char name[STATION_NAME_SIZE+1];
 	float setpoint;
 	os.get_station_name(sid, name);
-	if (!flow_alert_triggered(name, fval2, setpoint)) return;
+	if (!flow_alert_triggered(name, duration, fval2, setpoint)) return;
 	const uint32_t until = os.now_tz() + (uint32_t)FLOW_ALERT_RAIN_DELAY_HOURS * 3600UL;
 	if (!os.status.rain_delayed || os.nvdata.rd_stop_time < until) {
 		os.nvdata.rd_stop_time = until;
@@ -270,10 +294,10 @@ static void format_notification(uint16_t type, uint32_t lval, float fval,
 		case NOTIFY_FLOW_ALERT: {
 			// Determine if a flow alert should be sent.
 			float flow_gpm_alert_setpoint = 999.9f;
-			char tmp_station_name[STATION_NAME_SIZE];
+			char tmp_station_name[STATION_NAME_SIZE+1];
 			os.get_station_name(lval, tmp_station_name);
 
-			if (!flow_alert_triggered(tmp_station_name, fval2, flow_gpm_alert_setpoint)) break;   // leaves all bufs empty → no dispatch
+			if (!flow_alert_triggered(tmp_station_name, fval, fval2, flow_gpm_alert_setpoint)) break;   // leaves all bufs empty → no dispatch
 
 			snprintf_P(bufs.topic, bufs.topic_cap, PSTR("station/%d/alert/flow"), lval);
 			float gpm = fval2 * flowrate100 / 100.f;
@@ -308,7 +332,8 @@ static void format_notification(uint16_t type, uint32_t lval, float fval,
 			}
 			strcat_P(bufs.body, PSTR(" FLOW ALERT!"));
 			snprintf_P(bufs.body + strlen(bufs.body), bufs.body_cap - strlen(bufs.body),
-			           PSTR(" | Flow rate: %.2f > Flow alert setpoint: %.4f"), gpm, flow_gpm_alert_setpoint);
+			           PSTR(" | Flow rate: %.2f outside +/-%d%% of flow alert setpoint: %.4f"),
+			           gpm, FLOW_ALERT_TOLERANCE_PCT, flow_gpm_alert_setpoint);
 			snprintf_P(bufs.body + strlen(bufs.body), bufs.body_cap - strlen(bufs.body),
 			           PSTR(" | Rain delay of %d hours started."), FLOW_ALERT_RAIN_DELAY_HOURS);
 			set_pstr(bufs.subject_suffix, bufs.subject_suffix_cap, PSTR("- FLOW ALERT"));
@@ -446,7 +471,7 @@ static void format_notification(uint16_t type, uint32_t lval, float fval,
 			#endif
 
 			if (bval == CURR_ALERT_TYPE_UNDER || bval == CURR_ALERT_TYPE_OVER_STATION) {
-				char tmp_station_name[STATION_NAME_SIZE];
+				char tmp_station_name[STATION_NAME_SIZE+1];
 				os.get_station_name(lval, tmp_station_name);
 				strcat_P(bufs.body, PSTR(", Station ["));
 				strcat(bufs.body, tmp_station_name);
@@ -582,7 +607,7 @@ void ip2string(char* str, size_t str_len, unsigned char ip[4]) {
 }
 
 bool NotifQueue::add(uint16_t t, uint32_t l, float f, uint8_t b, float f2) {
-	if (t == NOTIFY_FLOW_ALERT) flow_alert_rain_delay(l, f2);
+	if (t == NOTIFY_FLOW_ALERT) flow_alert_rain_delay(l, f, f2);
 		if (!is_notif_enabled(t)) { // if not subscribed to this type, return
 		return false;
 	}

@@ -156,9 +156,9 @@ void flow_poll() {
 		flow_start = curr;
 	} // if first pulse, record time
 
-	if ((curr-flow_start)<10000) {
+	if ((curr-flow_start)<FLOW_SETTLE_MS) {
 		flow_gallons=0;
-	} // wait 10 seconds (original value=90000 ms) before recording flow_begin
+	} // wait FLOW_SETTLE_MS (original value=90000 ms) before recording flow_begin
 	else {
 		if (flow_gallons==1) {
 			flow_begin = curr;
