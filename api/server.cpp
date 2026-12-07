@@ -3294,6 +3294,8 @@ void start_server_ap() {
 
 	register_api_routes(*otf);
 
+	os.lcd.clear(-1, -1);
+	os.lcd.clear(2, 2);
 	os.lcd.setCursor(0, -1);
 	os.lcd.print(F("OSAP:"));
 	os.lcd.print(ap_ssid);

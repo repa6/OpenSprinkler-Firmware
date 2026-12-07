@@ -3023,35 +3023,85 @@ void OpenSprinkler::lcd_print_screen(char c) {
 	lcd.write(status.network_fails>2?ICON_ETHER_DISCONNECTED:ICON_ETHER_CONNECTED);  // if network failure detection is more than 2, display disconnect icon
 #endif
 
+	// The top and bottom rows are redrawn in full every refresh, padded to
+	// their width, so text left by a button screen, a WiFi state change, a
+	// failed firmware update or an earlier, longer message never lingers.
+	// Columns 14-15 of the bottom row hold the icons drawn below.
+	char top_row[17];
+	char bottom_row[15];
+	top_row[0] = 0;
+	bottom_row[0] = 0;
+
 	#if defined(ARDUINO)
-	if(useEth || (get_wifi_mode()==OS_WIFI_MODE_STA && WiFi.status()==WL_CONNECTED && WiFi.localIP())) {
-	#else
-	{
+	if(!useEth && get_wifi_mode()==OS_WIFI_MODE_AP) {
+		// AP (setup) mode: AP name on top, AP IP address on the bottom row
+		extern String get_ap_ssid();
+		snprintf(top_row, sizeof(top_row), "OSAP:%s", get_ap_ssid().c_str());
+		snprintf(bottom_row, sizeof(bottom_row), "%s", WiFi.softAPIP().toString().c_str());
+	} else if(!useEth && !(WiFi.status()==WL_CONNECTED && WiFi.localIP())) {
+		// STA mode, not (yet) connected or reconnecting after a WiFi drop
+		snprintf(top_row, sizeof(top_row), "Connecting to...");
+		snprintf(bottom_row, sizeof(bottom_row), "%s", wifi_ssid.c_str());
+	} else
 	#endif
-		// Clear stale button-screen text only in normal status mode. During
-		// WiFi setup this row holds the AP IP or the SSID being connected to.
-		lcd.clear(2, 2);
-		lcd.setCursor(0, -1);
+	{
+		#if defined(ARDUINO)
+		const bool network_down = useEth && !eth.connected();
+		#else
+		const bool network_down = status.network_fails > 2;
+		#endif
 		if(status.overcurrent_sid > 0) {
-			lcd.print(F("<!OVERCURRENT!> "));
+			snprintf(top_row, sizeof(top_row), "<!OVERCURRENT!> ");
+		} else if(status.safe_reboot) {
+			snprintf(top_row, sizeof(top_row), "<Reboot Pending>");
+		} else if(network_down) {
+			snprintf(top_row, sizeof(top_row), "<Network Down>  ");
 		} else if(status.rain_delayed) {
-			lcd.print(F("<Rain Delay On> "));
+			snprintf(top_row, sizeof(top_row), "<Rain Delay On> ");
 		} else if(status.pause_state) {
-			lcd.print(F("<Program Paused>"));
+			snprintf(top_row, sizeof(top_row), "<Program Paused>");
 		} else if(status.program_busy) {
-			lcd.print(F("<Running Zones> "));
+			snprintf(top_row, sizeof(top_row), "<Running Zones> ");
 		} else {
-			lcd.print(F(" (System Idle)  "));
+			snprintf(top_row, sizeof(top_row), " (System Idle)  ");
 		}
 
 	#if defined(ARDUINO)
 		if(status.program_busy && !status.pause_state) {
-			lcd.setCursor(2, 2);
-			lcd.print(read_current(true));
-			lcd.print(F(" mA"));
-		}
+			// zones running: show the solenoid current
+			snprintf(bottom_row, sizeof(bottom_row), "  %u mA", (unsigned int)read_current(true));
+		} else
 	#endif
+		{
+			// otherwise show the OpenThings Cloud (OTC) link when it is set up
+			if(otf) {
+				switch(otf->getCloudStatus()) {
+					case OTF::UNABLE_TO_CONNECT:
+						snprintf(bottom_row, sizeof(bottom_row), "OTC:Connecting");
+						break;
+					case OTF::DISCONNECTED:
+						snprintf(bottom_row, sizeof(bottom_row), "OTC:Offline");
+						break;
+					case OTF::CONNECTED:
+						snprintf(bottom_row, sizeof(bottom_row), "OTC:Connected");
+						break;
+					default:  // NOT_ENABLED: OTC not set up, leave the row blank
+						break;
+				}
+			}
+		}
 	}
+
+	// pad both rows with spaces to their full width
+	for(size_t i=strlen(top_row); i<sizeof(top_row)-1; i++) top_row[i] = ' ';
+	top_row[sizeof(top_row)-1] = 0;
+	for(size_t i=strlen(bottom_row); i<sizeof(bottom_row)-1; i++) bottom_row[i] = ' ';
+	bottom_row[sizeof(bottom_row)-1] = 0;
+
+	lcd.setCursor(0, -1);
+	lcd.print(top_row);
+	lcd.setCursor(0, 2);
+	lcd.print(bottom_row);
 
 	// Remote Extension and Rain Delay icons live on the bottom row, freeing
 	// the status-row space for SN3/SN4. Drawn after any row clearing above.
