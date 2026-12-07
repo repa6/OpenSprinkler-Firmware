@@ -950,6 +950,12 @@ void OpenSprinkler::begin() {
 	lcd.createChar(ICON_RAIN, _iconimage_rain);
 	lcd.createChar(ICON_SOIL, _iconimage_soil);
 	lcd.createChar(ICON_FLOW, _iconimage_flow);
+	lcd.createChar(ICON_OTC_CONNECTED, _iconimage_otc_connected);
+	lcd.createChar(ICON_OTC_FAILED, _iconimage_otc_failed);
+	lcd.createChar(ICON_OTC_SPIN0, _iconimage_otc_spin0);
+	lcd.createChar(ICON_OTC_SPIN1, _iconimage_otc_spin1);
+	lcd.createChar(ICON_OTC_SPIN2, _iconimage_otc_spin2);
+	lcd.createChar(ICON_OTC_SPIN3, _iconimage_otc_spin3);
 #endif
 
 #if defined(ARDUINO)
@@ -2946,6 +2952,10 @@ void OpenSprinkler::lcd_print_log_migration(uint32_t processed, uint32_t total,
 	lcd.setAutoDisplay(true);
 }
 
+// After the OTC link drops, or from boot, show the spinning "connecting" icon
+// for this long before switching to the "connection error" cross.
+#define OTC_LCD_CONNECTING_MS 90000UL
+
 /** print station bits */
 void OpenSprinkler::lcd_print_screen(char c) {
 	lcd.setAutoDisplay(false); // reduce screen drawing time by turning off display() when drawing individual characters
@@ -3029,6 +3039,7 @@ void OpenSprinkler::lcd_print_screen(char c) {
 	// Columns 14-15 of the bottom row hold the icons drawn below.
 	char top_row[17];
 	char bottom_row[15];
+	uint8_t otc_icon = 0xFF;  // OTC status icon at column 4 of the bottom row, if any
 	top_row[0] = 0;
 	bottom_row[0] = 0;
 
@@ -3073,20 +3084,19 @@ void OpenSprinkler::lcd_print_screen(char c) {
 		} else
 	#endif
 		{
-			// otherwise show the OpenThings Cloud (OTC) link when it is set up
-			if(otf) {
-				switch(otf->getCloudStatus()) {
-					case OTF::UNABLE_TO_CONNECT:
-						snprintf(bottom_row, sizeof(bottom_row), "OTC:Connecting");
-						break;
-					case OTF::DISCONNECTED:
-						snprintf(bottom_row, sizeof(bottom_row), "OTC:Offline");
-						break;
-					case OTF::CONNECTED:
-						snprintf(bottom_row, sizeof(bottom_row), "OTC:Connected");
-						break;
-					default:  // NOT_ENABLED: OTC not set up, leave the row blank
-						break;
+			// otherwise show the OpenThings Cloud (OTC) link when it is set up:
+			// "OTC:" followed by an icon drawn after the row text below
+			if(otf && otf->getCloudStatus()!=OTF::NOT_ENABLED) {
+				snprintf(bottom_row, sizeof(bottom_row), "OTC:");
+				if(otf->getCloudStatus()==OTF::CONNECTED) {
+					otc_icon = ICON_OTC_CONNECTED;
+				} else if(otf->getTimeSinceLastCloudStatusChange() < OTC_LCD_CONNECTING_MS) {
+					// still trying (after boot, or right after losing the link)
+					static uint8_t spin = 0;
+					otc_icon = ICON_OTC_SPIN0 + (spin++ & 3);
+				} else {
+					// not connected for a while: connection error
+					otc_icon = ICON_OTC_FAILED;
 				}
 			}
 		}
@@ -3102,6 +3112,10 @@ void OpenSprinkler::lcd_print_screen(char c) {
 	lcd.print(top_row);
 	lcd.setCursor(0, 2);
 	lcd.print(bottom_row);
+	if(otc_icon != 0xFF) {
+		lcd.setCursor(4, 2);
+		lcd.write(otc_icon);
+	}
 
 	// Remote Extension and Rain Delay icons live on the bottom row, freeing
 	// the status-row space for SN3/SN4. Drawn after any row clearing above.
