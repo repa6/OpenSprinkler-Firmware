@@ -16,6 +16,7 @@ unsigned char OpenSprinkler::iopts[NUM_IOPTS] = {};
 unsigned char OpenSprinkler::station_bits[MAX_NUM_BOARDS] = {};
 unsigned char OpenSprinkler::attrib_igrd[MAX_NUM_BOARDS] = {};
 unsigned char OpenSprinkler::attrib_spe[MAX_NUM_BOARDS] = {};
+unsigned char OpenSprinkler::attrib_dis[MAX_NUM_BOARDS] = {};
 unsigned char OpenSprinkler::attrib_igs[NUM_SENSORS][MAX_NUM_BOARDS] = {};
 unsigned char OpenSprinkler::masters[NUM_MASTER_ZONES][NUM_MASTER_OPTS] = {};
 SensorState OpenSprinkler::sn_sensors[NUM_SENSORS] = {};
@@ -62,6 +63,43 @@ unsigned char OpenSprinkler::set_station_bit(unsigned char sid, unsigned char va
 void OpenSprinkler::apply_all_station_bits(void (*)()) {}
 void OpenSprinkler::clear_all_station_bits() { memset(station_bits, 0, sizeof(station_bits)); }
 int16_t water_time_decode_signed(unsigned char) { return station_delay; }
+// Per-zone percentage wiring: names come from here; scaling mirrors util/utils.cpp.
+static const char* station_names[MAX_NUM_STATIONS] = {};
+void OpenSprinkler::get_station_name(unsigned char sid, char buf[]) {
+	strncpy(buf, station_names[sid] ? station_names[sid] : "", STATION_NAME_SIZE);
+	buf[STATION_NAME_SIZE] = 0;
+}
+uint32_t water_time_resolve(uint16_t v) { return v; }
+uint32_t water_time_scale(uint32_t duration, uint8_t weather_percent, float sensor_factor) {
+	if (!duration || !weather_percent || !isfinite(sensor_factor) || sensor_factor <= 0.f) return 0;
+	double scaled = (double)duration * weather_percent / 100.0 * sensor_factor;
+	if (scaled >= MAX_RUNTIME_DURATION) return MAX_RUNTIME_DURATION;
+	return (uint32_t)scaled;
+}
+static void test_zone_percent_scaling() {
+	ProgramStruct prog{};
+	for (uint8_t sid = 0; sid < 5; sid++) prog.durations[sid] = 1000;
+	station_names[0] = "Front lawn 12.5";        // no prefix: 100%
+	station_names[1] = "(80) Back lawn 8.0";     // 80%
+	station_names[2] = "<150> Shrubs";           // 150%
+	station_names[3] = "(0) Paused zone";        // 0%: skipped
+	station_names[4] = "(9.5) Typo";             // invalid: 100%
+	uint32_t d[MAX_NUM_STATIONS] = {};
+	// global 90% then zone %: 1000 * 0.9 * zone
+	prepare_program_run(prog, 90, 1.f, false, d);
+	assert(d[0] == 900 && d[1] == 720 && d[2] == 1350 && d[3] == 0 && d[4] == 900);
+	// sensor factor stacks too
+	prepare_program_run(prog, 100, 0.5f, false, d);
+	assert(d[0] == 500 && d[1] == 400 && d[2] == 750 && d[3] == 0);
+	// zone_scale off (test runs, remote extension): names ignored
+	prepare_program_run(prog, 90, 1.f, false, d, false);
+	assert(d[0] == 900 && d[1] == 900 && d[2] == 900 && d[3] == 900);
+	// whole-percent math must not lose a second to float rounding
+	station_names[0] = "(70) Zone";
+	prepare_program_run(prog, 100, 1.f, false, d);
+	assert(d[0] == 700);
+	for (auto& name : station_names) name = nullptr;
+}
 bool sensor_available(uint8_t) { return false; }
 bool bundle_is_station(uint8_t sid) { return bundle_min[sid] != 0; }
 uint16_t bundle_minimum_duration(uint8_t sid) { return bundle_min[sid]; }
@@ -462,6 +500,7 @@ static void preview_fixtures() {
 int main(int argc, char** argv) {
 	if (argc == 2 && !strcmp(argv[1], "--preview-fixtures")) { preview_fixtures(); return 0; }
 	if (argc == 2 && !strcmp(argv[1], "--feature-off-traces")) { feature_off_traces(); return 0; }
+	test_zone_percent_scaling();
 	test_same_second_sequential_enqueue_without_cycles();
 	test_batched_policy_admission();
 	test_insert_running_duplicate();

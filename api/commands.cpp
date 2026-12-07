@@ -303,7 +303,9 @@ static __attribute__((noinline)) uint8_t prepare_runonce(const ParamSource& para
 		queue_option = static_cast<uint8_t>(atoi(tmp_buffer));
 	}
 	uint32_t durations[MAX_NUM_STATIONS];
-	prepare_program_run(program, watering_level, 1.0f, false, durations);
+	// RTurnquist: run-once uses per-zone percentages too, except in remote-extension mode,
+	// where the main controller has already scaled the durations.
+	prepare_program_run(program, watering_level, 1.0f, false, durations, !os.iopts[IOPT_REMOTE_EXT_MODE]);
 	const bool replace = queue_option == QUEUE_OPTION_REPLACE;
 	const auto admission = scheduler_check_admission(durations, replace);
 	if (admission == RunAdmission::Full) return HTML_NOT_PERMITTED;
