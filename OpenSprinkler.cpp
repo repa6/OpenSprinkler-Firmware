@@ -950,6 +950,12 @@ void OpenSprinkler::begin() {
 	lcd.createChar(ICON_RAIN, _iconimage_rain);
 	lcd.createChar(ICON_SOIL, _iconimage_soil);
 	lcd.createChar(ICON_FLOW, _iconimage_flow);
+	lcd.createChar(ICON_OTC_CONNECTED, _iconimage_otc_connected);
+	lcd.createChar(ICON_OTC_FAILED, _iconimage_otc_failed);
+	lcd.createChar(ICON_OTC_SPIN0, _iconimage_otc_spin0);
+	lcd.createChar(ICON_OTC_SPIN1, _iconimage_otc_spin1);
+	lcd.createChar(ICON_OTC_SPIN2, _iconimage_otc_spin2);
+	lcd.createChar(ICON_OTC_SPIN3, _iconimage_otc_spin3);
 #endif
 
 #if defined(ARDUINO)
@@ -2946,6 +2952,10 @@ void OpenSprinkler::lcd_print_log_migration(uint32_t processed, uint32_t total,
 	lcd.setAutoDisplay(true);
 }
 
+// After the OTC link drops, or from boot, show the spinning "connecting" icon
+// for this long before switching to the "connection error" cross.
+#define OTC_LCD_CONNECTING_MS 90000UL
+
 /** print station bits */
 void OpenSprinkler::lcd_print_screen(char c) {
 	lcd.setAutoDisplay(false); // reduce screen drawing time by turning off display() when drawing individual characters
@@ -3023,34 +3033,88 @@ void OpenSprinkler::lcd_print_screen(char c) {
 	lcd.write(status.network_fails>2?ICON_ETHER_DISCONNECTED:ICON_ETHER_CONNECTED);  // if network failure detection is more than 2, display disconnect icon
 #endif
 
+	// The top and bottom rows are redrawn in full every refresh, padded to
+	// their width, so text left by a button screen, a WiFi state change, a
+	// failed firmware update or an earlier, longer message never lingers.
+	// Columns 14-15 of the bottom row hold the icons drawn below.
+	char top_row[17];
+	char bottom_row[15];
+	uint8_t otc_icon = 0xFF;  // OTC status icon at column 4 of the bottom row, if any
+	top_row[0] = 0;
+	bottom_row[0] = 0;
+
 	#if defined(ARDUINO)
-	if(useEth || (get_wifi_mode()==OS_WIFI_MODE_STA && WiFi.status()==WL_CONNECTED && WiFi.localIP())) {
-	#else
-	{
+	if(!useEth && get_wifi_mode()==OS_WIFI_MODE_AP) {
+		// AP (setup) mode: AP name on top, AP IP address on the bottom row
+		extern String get_ap_ssid();
+		snprintf(top_row, sizeof(top_row), "OSAP:%s", get_ap_ssid().c_str());
+		snprintf(bottom_row, sizeof(bottom_row), "%s", WiFi.softAPIP().toString().c_str());
+	} else if(!useEth && !(WiFi.status()==WL_CONNECTED && WiFi.localIP())) {
+		// STA mode, not (yet) connected or reconnecting after a WiFi drop
+		snprintf(top_row, sizeof(top_row), "Connecting to...");
+		snprintf(bottom_row, sizeof(bottom_row), "%s", wifi_ssid.c_str());
+	} else
 	#endif
-		// Clear stale button-screen text only in normal status mode. During
-		// WiFi setup this row holds the AP IP or the SSID being connected to.
-		lcd.clear(2, 2);
-		lcd.setCursor(0, -1);
+	{
+		#if defined(ARDUINO)
+		const bool network_down = useEth && !eth.connected();
+		#else
+		const bool network_down = status.network_fails > 2;
+		#endif
 		if(status.overcurrent_sid > 0) {
-			lcd.print(F("<!OVERCURRENT!> "));
+			snprintf(top_row, sizeof(top_row), "<!OVERCURRENT!> ");
+		} else if(status.safe_reboot) {
+			snprintf(top_row, sizeof(top_row), "<Reboot Pending>");
+		} else if(network_down) {
+			snprintf(top_row, sizeof(top_row), "<Network Down>  ");
 		} else if(status.rain_delayed) {
-			lcd.print(F("<Rain Delay On> "));
+			snprintf(top_row, sizeof(top_row), "<Rain Delay On> ");
 		} else if(status.pause_state) {
-			lcd.print(F("<Program Paused>"));
+			snprintf(top_row, sizeof(top_row), "<Program Paused>");
 		} else if(status.program_busy) {
-			lcd.print(F("<Running Zones> "));
+			snprintf(top_row, sizeof(top_row), "<Running Zones> ");
 		} else {
-			lcd.print(F(" (System Idle)  "));
+			snprintf(top_row, sizeof(top_row), " (System Idle)  ");
 		}
 
 	#if defined(ARDUINO)
 		if(status.program_busy && !status.pause_state) {
-			lcd.setCursor(2, 2);
-			lcd.print(read_current(true));
-			lcd.print(F(" mA"));
-		}
+			// zones running: show the solenoid current
+			snprintf(bottom_row, sizeof(bottom_row), "  %u mA", (unsigned int)read_current(true));
+		} else
 	#endif
+		{
+			// otherwise show the OpenThings Cloud (OTC) link when it is set up:
+			// "OTC:" followed by an icon drawn after the row text below
+			if(otf && otf->getCloudStatus()!=OTF::NOT_ENABLED) {
+				snprintf(bottom_row, sizeof(bottom_row), "OTC:");
+				if(otf->getCloudStatus()==OTF::CONNECTED) {
+					otc_icon = ICON_OTC_CONNECTED;
+				} else if(otf->getTimeSinceLastCloudStatusChange() < OTC_LCD_CONNECTING_MS) {
+					// still trying (after boot, or right after losing the link)
+					static uint8_t spin = 0;
+					otc_icon = ICON_OTC_SPIN0 + (spin++ & 3);
+				} else {
+					// not connected for a while: connection error
+					otc_icon = ICON_OTC_FAILED;
+				}
+			}
+		}
+	}
+
+	// pad both rows with spaces to their full width
+	for(size_t i=strlen(top_row); i<sizeof(top_row)-1; i++) top_row[i] = ' ';
+	top_row[sizeof(top_row)-1] = 0;
+	for(size_t i=strlen(bottom_row); i<sizeof(bottom_row)-1; i++) bottom_row[i] = ' ';
+	bottom_row[sizeof(bottom_row)-1] = 0;
+
+	lcd.setCursor(0, -1);
+	lcd.print(top_row);
+	lcd.setCursor(0, 2);
+	lcd.print(bottom_row);
+	if(otc_icon != 0xFF) {
+		lcd.setCursor(4, 2);
+		lcd.write(otc_icon);
 	}
 
 	// Remote Extension and Rain Delay icons live on the bottom row, freeing

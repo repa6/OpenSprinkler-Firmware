@@ -811,10 +811,15 @@ void do_loop()
 			os.state = OS_STATE_CONNECTING;
 			connecting_timeout = millis() +
 				(connecting_with_bssid ? WIFI_BSSID_CONNECT_TIMEOUT_MS : WIFI_CONNECT_TIMEOUT_MS);
+			// Wipe the top and bottom rows first: on a reconnect they still hold
+			// the status line and OTC/current text. lcd_print_screen() keeps
+			// this view up to date while the connection is being made.
+			os.lcd.clear(-1, -1);
+			os.lcd.clear(2, 2);
 			os.lcd.setCursor(0, -1);
 			os.lcd.print(F("Connecting to..."));
 			os.lcd.setCursor(0, 2);
-			os.lcd.print(os.wifi_ssid);
+			os.lcd.print(os.wifi_ssid.substring(0, 14));
 		}
 		break;
 
