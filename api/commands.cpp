@@ -303,7 +303,10 @@ static __attribute__((noinline)) uint8_t prepare_runonce(const ParamSource& para
 		queue_option = static_cast<uint8_t>(atoi(tmp_buffer));
 	}
 	uint32_t durations[MAX_NUM_STATIONS];
-	prepare_program_run(program, watering_level, 1.0f, false, durations);
+	// RTurnquist: run-once is a manual action, so it runs the typed times without the
+	// per-zone percentage (like a single-zone manual run). The watering level still
+	// applies when the run-once asks for it (uwt=1).
+	prepare_program_run(program, watering_level, 1.0f, false, durations, false);
 	const bool replace = queue_option == QUEUE_OPTION_REPLACE;
 	const auto admission = scheduler_check_admission(durations, replace);
 	if (admission == RunAdmission::Full) return HTML_NOT_PERMITTED;

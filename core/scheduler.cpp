@@ -11,6 +11,7 @@
 #include "../services/weather.h"
 #include "platform/clock.h"
 #include "storage/station_extra.h"
+#include "core/zone_percent.h"
 
 #include <algorithm>
 #include <limits>
@@ -950,12 +951,22 @@ float get_program_sensor_adj(uint8_t pid) {
 }
 
 void prepare_program_run(const ProgramStruct& program, uint8_t water_percent, float sensor_factor,
-	bool skip_short, uint32_t* durations) {
+	bool skip_short, uint32_t* durations, bool zone_scale) {
+	char name[STATION_NAME_SIZE+1];
 	for (uint16_t sid = 0; sid < os.nstations; sid++) {
 		uint32_t duration = 0;
 		if (program.durations[sid] && !os.is_master_station(sid) &&
 			!(os.attrib_dis[sid >> 3] & (1 << (sid & 7)))) {
-			duration = water_time_scale(water_time_resolve(program.durations[sid]), water_percent, sensor_factor);
+			// RTurnquist: per-zone percentage stacks on the global/monthly watering level
+			// and the sensor factor: duration * zone% * wl% (* sensor). Integer math for the
+			// zone step avoids float round-down (e.g. 1000s * 70% = 699s). The name is only
+			// read for zones that will run, to keep flash reads down.
+			uint32_t base = water_time_resolve(program.durations[sid]);
+			if (zone_scale) {
+				os.get_station_name(sid, name);
+				base = (uint32_t)((uint64_t)base * zone_percent_from_name(name) / 100);
+			}
+			duration = water_time_scale(base, water_percent, sensor_factor);
 			if (skip_short && water_percent < 20 && duration < 10) duration = 0;
 		}
 		durations[sid] = duration;
@@ -1013,7 +1024,8 @@ static __attribute__((noinline)) RunAdmission prepare_manual_program(unsigned ch
 		prog.gen_station_runorder(1, order);
 	}
 
-	prepare_program_run(prog, wl, sensor_adj, false, durations);
+	// RTurnquist: real programs get per-zone percentages; the test runs (pid 0 / 255) do not.
+	prepare_program_run(prog, wl, sensor_adj, false, durations, pid > 0 && pid < 255);
 	const auto result = scheduler_enqueue_run(durations, order, RUNONCE_PID, qo == QUEUE_OPTION_REPLACE);
 	if(result == RunAdmission::Accepted) {
 		if (pid > 0 && pid < 255) notif.add(NOTIFY_PROGRAM_SCHED, pid-1, wl, 1, sensor_adj);

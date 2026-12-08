@@ -24,8 +24,9 @@ void process_dynamic_events(time_os_t curr_time);
 void reset_all_stations(bool running_ones_only=false);
 void reset_all_stations_immediate(bool running_ones_only=false);
 enum class RunAdmission { Accepted, Empty, Full };
+// zone_scale: also apply each zone's own percentage from its name prefix, see core/zone_percent.h
 void prepare_program_run(const ProgramStruct& program, uint8_t water_percent, float sensor_factor,
-	bool skip_short, uint32_t* durations);
+	bool skip_short, uint32_t* durations, bool zone_scale=true);
 RunAdmission scheduler_check_admission(const uint32_t* durations, bool replace);
 RunAdmission scheduler_enqueue_run(const uint32_t* durations, const uint8_t* order, uint8_t pid, bool replace);
 RunAdmission manual_start_program(unsigned char pid, unsigned char uwt, unsigned char qo, unsigned char usa=0);
