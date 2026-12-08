@@ -691,7 +691,8 @@ static __attribute__((noinline)) RunAdmission admit_scheduled_program(
 	const ProgramStruct& prog, uint8_t wl, float sensor_adj,
 	const unsigned char* order, unsigned char queue_pid) {
 	uint32_t durations[MAX_NUM_STATIONS];
-	prepare_program_run(prog, wl, sensor_adj, true, durations);
+	// RTurnquist: repeats of a run-once are manual runs too: no per-zone percentage.
+	prepare_program_run(prog, wl, sensor_adj, true, durations, queue_pid != RUNONCE_PID);
 	return scheduler_enqueue_run(durations, order, queue_pid, false);
 }
 
